@@ -1,4 +1,4 @@
-import { checksInLastDay, getCached, logRequest, markProcessed, saveCached } from "./db.js";
+import { checksUpTo, finishCheck, getCached, logRequest, markProcessed, saveCached, startCheck } from "./db.js";
 import { envInt } from "./env.js";
 import { formatReply, MESSAGES } from "./format.js";
 import { extractClaims } from "./gemini.js";
@@ -42,6 +42,7 @@ export async function handleEvent(event: MessagingEvent, ourAccountId: string): 
 
 async function checkReel(senderId: string, video: Attachment, mid: string): Promise<void> {
   const reelId = video.payload?.reel_video_id ?? `msg:${mid}`;
+  let requestId: number | null = null;
 
   try {
     // 1. Already checked this reel for someone else? Answer instantly, free.
@@ -52,11 +53,13 @@ async function checkReel(senderId: string, video: Attachment, mid: string): Prom
       return;
     }
 
-    // 2. Daily limit for new checks.
+    // 2. Daily limit for new checks. The row is written first, so parallel shares can't all get through.
+    requestId = await startCheck(senderId, reelId);
     const limit = envInt("DAILY_LIMIT", 10);
-    if (!isUnlimited(senderId) && (await checksInLastDay(senderId)) >= limit) {
+    if (requestId !== null && !isUnlimited(senderId) && (await checksUpTo(senderId, requestId)) > limit) {
+      await finishCheck(requestId, "limited");
+      requestId = null;
       await sendText(senderId, MESSAGES.limit(limit));
-      await logRequest(senderId, reelId, false, "limited");
       return;
     }
 
@@ -76,11 +79,17 @@ async function checkReel(senderId: string, video: Attachment, mid: string): Prom
     const result: CheckResult = { summary: extraction.summary, verdicts };
     await sendText(senderId, formatReply(result, MAX_CLAIMS));
 
-    if (video.payload?.reel_video_id) await saveCached(reelId, result);
-    await logRequest(senderId, reelId, false, "ok");
+    // The person has their answer now. Nothing after this may send them an error message.
+    if (requestId !== null) await finishCheck(requestId, "ok");
+    else await logRequest(senderId, reelId, false, "ok");
+    requestId = null;
+    if (video.payload?.reel_video_id) {
+      await saveCached(reelId, result).catch((err) => console.error("saveCached failed", { reelId, err }));
+    }
   } catch (err) {
     console.error("checkReel failed", { reelId, err });
-    await logRequest(senderId, reelId, false, "error");
+    if (requestId !== null) await finishCheck(requestId, "error");
+    else await logRequest(senderId, reelId, false, "error");
     await sendText(senderId, MESSAGES.failed).catch(() => {});
   }
 }
