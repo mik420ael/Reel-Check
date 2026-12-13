@@ -1,0 +1,26 @@
+{
+  "name": "reelcheck-bot",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "ReelCheck Instagram DM bot: send a reel, get a fact check back in the chat.",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test tests/*.test.ts",
+    "test:webhook": "node scripts/test-webhook.mjs",
+    "subscribe": "node scripts/subscribe.mjs"
+  },
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "@supabase/supabase-js": "^2.45.0",
+    "@vercel/functions": "^2.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}
